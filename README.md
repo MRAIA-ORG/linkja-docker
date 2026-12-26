@@ -10,3 +10,12 @@ The following sub-projects exist.  You can find instructions on building the Doc
 * [linkja-salt-engine](linkja-salt-engine)
 
 This repository also contains a [sample test data directory](test-data) that will get you up and going quickly for a simple test.
+
+## Non-root execution and `/data` permissions
+
+All four images run as the non-root user `linkja` (UID `10001`, GID `10001`).
+The application files in `/opt/linkja` stay owned by `root` with read and execute permissions, and `/data` is owned by `linkja:linkja`.
+
+- **Linux host bind mounts:** pass `--user "$(id -u):$(id -g)"` on `docker run` so the container matches your host folder permissions (such as mode `0755` folders and mode `0600` private keys). For `linkja-crypto`, this flag needs an image made from this change.
+- **Files from earlier root runs:** output files left in a host folder or existing named Docker volume by an earlier `root` container run stay owned by `root` and cannot be overwritten by a non-root container. Run `sudo chown -R "$(id -u):$(id -g)" "$PWD"` only inside your project data folder to fix ownership on Linux.
+- **Checking the container user:** on a Docker-enabled host, run `docker run --rm --entrypoint id <image> -u` and confirm it prints `10001`. Live image builds for `linkja-hashing`, `linkja-matching`, and `linkja-salt-engine` depend on the pinned `MRAIA-ORG` release upgrade in `MRAIA-ORG/linkja-workspace#8`.

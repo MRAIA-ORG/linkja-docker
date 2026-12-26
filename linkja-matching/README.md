@@ -18,13 +18,19 @@ Let's say that on my computer, I have a folder for my project at  `/Users/linkja
 
 Let's also assume for my project that the files in `output` all start with `hashes` and all end with `.enc`.
 
-I need to open a command line, and change to be in the directory `/Users/linkja/linkja-docker/test-data`.  From there, I can run the following command to execute the linkja-hashing engine on my project file on macOS or Linux:
+I need to open a command line, and change to be in the directory `/Users/linkja/linkja-docker/test-data`.  From there, I can run the following command to execute the linkja-matching decryption engine on my project file on Linux:
+
+```docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data linkja/linkja-matching:latest --decrypt output hashes .enc private-agg.key```
+
+On macOS:
 
 ```docker run --rm -v "$PWD":/data linkja/linkja-matching:latest --decrypt output hashes .enc private-agg.key```
 
 Or on Windows:
 
 ```docker run --rm -v %cd%:/data linkja/linkja-matching:latest --decrypt output hashes .enc private-agg.key```
+
+If an earlier `root` container run left the `output` folder or existing CSV files owned by `root`, a non-root run cannot overwrite them. On Linux, run `sudo chown -R "$(id -u):$(id -g)" "$PWD"` only inside your project data folder before running again.
 
 Here the `-v "$PWD":/data` option is telling Docker to map the current directory on our machine (the directory we're in, which Docker discovers via `"$PWD"`) to the `/data` directory in the container.  The container is set up to look in that directory for all of the necessary files, and it will write results to the `output` folder.  When the container stops running, it shuts down and cleans itself up, but the files in the input and output directory still exist.
 

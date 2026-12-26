@@ -3,6 +3,8 @@ LABEL maintainer="luke.rasmussen@gmail.com"
 
 ARG BUILD_DATE
 ARG VERSION
+ARG LINKJA_UID=10001
+ARG LINKJA_GID=10001
 
 LABEL org.opencontainers.image.title="linkja-crypto"
 LABEL org.opencontainers.image.description="Linkja crypto library used for secure hashing across projects"
@@ -30,6 +32,13 @@ RUN git clone -b linux-build https://github.com/linkja/linkja-crypto.git .
 
 COPY linkja-crypto.sh .
 RUN dos2unix linkja-crypto.sh
-RUN ["chmod", "+x", "/opt/linkja/linkja-crypto.sh"]
+RUN ["chmod", "0755", "/opt/linkja/linkja-crypto.sh"]
+
+RUN groupadd -g "${LINKJA_GID}" linkja \
+ && useradd -l -M -u "${LINKJA_UID}" -g linkja -d /opt/linkja -s /usr/sbin/nologin linkja \
+ && chmod -R a+rX /opt/linkja \
+ && chown linkja:linkja /data
+
+USER linkja
 
 ENTRYPOINT [ "./linkja-crypto.sh" ]

@@ -3,6 +3,8 @@ LABEL maintainer="luke.rasmussen@gmail.com"
 
 ARG BUILD_DATE
 ARG VERSION
+ARG LINKJA_UID=10001
+ARG LINKJA_GID=10001
 
 LABEL org.opencontainers.image.title="linkja-salt-engine"
 LABEL org.opencontainers.image.description="Linkja process used to generate project salt files for individual sites"
@@ -29,12 +31,19 @@ WORKDIR /opt/linkja
 
 COPY linkja-salt-engine.sh .
 RUN dos2unix linkja-salt-engine.sh
-RUN ["chmod", "+x", "/opt/linkja/linkja-salt-engine.sh"]
+RUN ["chmod", "0755", "/opt/linkja/linkja-salt-engine.sh"]
 
 # Clean up the items we no longer need
 RUN rm -rf /opt/linkja/linkja-salt-engine/ && \
     rm -rf /opt/linkja/.m2 && \
     apt-get --purge remove -y dos2unix git maven && \
     apt autoremove -y
+
+RUN groupadd -g "${LINKJA_GID}" linkja \
+ && useradd -l -M -u "${LINKJA_UID}" -g linkja -d /opt/linkja -s /usr/sbin/nologin linkja \
+ && chmod -R a+rX /opt/linkja \
+ && chown linkja:linkja /data
+
+USER linkja
 
 ENTRYPOINT [ "./linkja-salt-engine.sh" ]

@@ -22,13 +22,19 @@ Let's say that on my computer, I have a folder for my project at  `/Users/linkja
 
 Let's also assume for my project that I'm calling it "Test Project".
 
-I need to open a command line, and change to be in the directory `/Users/linkja/linkja-docker/test-data`.  From there, I can run the following command to execute the linkja-salt-engine on macOS or Linux:
+I need to open a command line, and change to be in the directory `/Users/linkja/linkja-docker/test-data`.  From there, I can run the following command to execute the linkja-salt-engine on Linux:
+
+```docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data linkja/linkja-salt-engine:latest --generateProject sites.csv "Test Project"```
+
+On macOS:
 
 ```docker run --rm -v "$PWD":/data linkja/linkja-salt-engine:latest --generateProject sites.csv "Test Project"```
 
 Or on Windows:
 
 ```docker run --rm -v %cd%:/data linkja/linkja-salt-engine:latest --generateProject sites.csv "Test Project"```
+
+If an earlier `root` container run left salt files owned by `root`, a non-root run cannot overwrite them. On Linux, run `sudo chown -R "$(id -u):$(id -g)" "$PWD"` only inside your project data folder before running again.
 
 Here the `-v "$PWD":/data` option is telling Docker to map the current directory on our machine (the directory we're in, which Docker discovers via `"$PWD"`) to the `/data` directory in the container.  The container is set up to look in that directory for all of the necessary files, and it will write results to the same folder.  When the container stops running, it shuts down and cleans itself up, but the files still exist.
 
@@ -48,7 +54,11 @@ Let's say that on my computer, I have a folder for my project at  `/Users/linkja
 2. `Test_001_20200329.txt` - a salt file created for a site in "Test Project"
 3. `liblinkjacrypto.so`
 
-I need to open a command line, and change to be in the directory `/Users/linkja/linkja-docker/test-data`.  From there, I can run the following command to execute the linkja-salt-engine on macOS or Linux:
+I need to open a command line, and change to be in the directory `/Users/linkja/linkja-docker/test-data`.  From there, I can run the following command to execute the linkja-salt-engine on Linux:
+
+```docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data linkja/linkja-salt-engine:latest --addSites extra-sites.csv Test_001_20200329.txt```
+
+On macOS:
 
 ```docker run --rm -v "$PWD":/data linkja/linkja-salt-engine:latest --addSites extra-sites.csv Test_001_20200329.txt```
 
