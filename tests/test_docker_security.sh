@@ -43,7 +43,7 @@ check_set_eu() {
 }
 
 SCRIPTS="linkja-crypto/linkja-crypto.sh linkja-hashing/linkja-hashing.sh linkja-matching/linkja-matching.sh linkja-salt-engine/linkja-salt-engine.sh"
-TEST_SCRIPTS="tests/check_dockerfiles.sh tests/test_docker_security.sh"
+TEST_SCRIPTS="tests/check_dockerfiles.sh tests/test_entrypoint_guards.sh tests/test_docker_security.sh"
 
 # 1. Syntax, shellcheck, and active set -eu checks
 for s in $SCRIPTS $TEST_SCRIPTS; do
@@ -261,69 +261,8 @@ else
   fail "crypto unexpected arg exited $rc (expected 2)"
 fi
 
-# 3f. Permission preflight tests (requires non-root UID)
-if [ "$(id -u)" -ne 0 ]; then
-  RO_DATA="$TMP_ROOT/ro_data"
-  mkdir -p "$RO_DATA/output" "$RO_DATA/ro_sub"
-  : > "$RO_DATA/pub.key"
-  : > "$RO_DATA/priv.key"
-  : > "$RO_DATA/data.csv"
-  : > "$RO_DATA/salt.txt"
-  : > "$RO_DATA/sites.csv"
-  : > "$RO_DATA/ro_sub/sites.csv"
-  chmod 0000 "$RO_DATA/priv.key"
-  chmod 0555 "$RO_DATA/output" "$RO_DATA/ro_sub"
-
-  set +e
-  LINKJA_DATA_DIR="$RO_DATA" PATH="$STUB_BIN:$PATH" sh linkja-matching/linkja-matching.sh --decrypt output hashes .enc pub.key >/dev/null 2>&1
-  rc_dir=$?
-  cp "$DATA_OK/priv.key" "$DATA_OK/unreadable.key"
-  chmod 0000 "$DATA_OK/unreadable.key"
-  LINKJA_DATA_DIR="$DATA_OK" PATH="$STUB_BIN:$PATH" sh linkja-matching/linkja-matching.sh --decrypt output hashes .enc unreadable.key >/dev/null 2>&1
-  rc_key=$?
-  chmod 0644 "$DATA_OK/unreadable.key" 2>/dev/null || true
-  rm -f "$DATA_OK/unreadable.key"
-  set -e
-  if [ "$rc_dir" -ne 0 ] && [ "$rc_key" -ne 0 ]; then
-    pass "matching fails fast on unwritable dir and unreadable key"
-  else
-    fail "matching did not fail fast on bad permissions (rc_dir=$rc_dir, rc_key=$rc_key)"
-  fi
-
-  set +e
-  LINKJA_DATA_DIR="$RO_DATA" PATH="$STUB_BIN:$PATH" sh linkja-hashing/linkja-hashing.sh pub.key data.csv salt.txt 01/01/2018 output >/dev/null 2>&1
-  rc_hash=$?
-  LINKJA_DATA_DIR="$RO_DATA" PATH="$STUB_BIN:$PATH" sh linkja-salt-engine/linkja-salt-engine.sh --generateProject ro_sub/sites.csv "My Project" >/dev/null 2>&1
-  rc_salt=$?
-  set -e
-  if [ "$rc_hash" -ne 0 ] && [ "$rc_salt" -ne 0 ]; then
-    pass "hashing and salt-engine fail fast on unwritable target dir"
-  else
-    fail "hashing/salt-engine did not fail fast (rc_hash=$rc_hash, rc_salt=$rc_salt)"
-  fi
-
-  RO_LIB_DATA="$TMP_ROOT/ro_lib_data"
-  mkdir -p "$RO_LIB_DATA"
-  printf 'old\n' > "$RO_LIB_DATA/liblinkjacrypto.so"
-  chmod 0444 "$RO_LIB_DATA/liblinkjacrypto.so"
-  RO_CRYPTO_DIR="$TMP_ROOT/ro_crypto_dir"
-  mkdir -p "$RO_CRYPTO_DIR"
-  chmod 0555 "$RO_CRYPTO_DIR"
-  : > "$TRACE_FILE"
-  set +e
-  STUB_TRACE="$TRACE_FILE" LINKJA_SRC_DIR="$CRYPTO_SRC" LINKJA_DATA_DIR="$RO_CRYPTO_DIR" PATH="$CRYPTO_BIN:$PATH" sh linkja-crypto/linkja-crypto.sh >/dev/null 2>&1
-  rc_cdir=$?
-  STUB_TRACE="$TRACE_FILE" LINKJA_SRC_DIR="$CRYPTO_SRC" LINKJA_DATA_DIR="$RO_LIB_DATA" PATH="$CRYPTO_BIN:$PATH" sh linkja-crypto/linkja-crypto.sh >/dev/null 2>&1
-  rc_clib=$?
-  set -e
-  if [ "$rc_cdir" -ne 0 ] && [ "$rc_clib" -ne 0 ] && { ! grep -Fx 'CMAKE_RAN' "$TRACE_FILE" >/dev/null 2>&1; }; then
-    pass "crypto fails fast before cmake on unwritable /data or existing unwritable .so"
-  else
-    fail "crypto did not fail fast before cmake (rc_cdir=$rc_cdir, rc_clib=$rc_clib)"
-  fi
-else
-  printf 'NOTE: skipping chmod permission tests because current UID is 0\n'
-fi
+# 3f. Entrypoint permission preflights, temp-dir cleanup, and SIGTERM suite
+check_cmd "entrypoint guard suite" sh tests/test_entrypoint_guards.sh
 
 # 4. README checks
 USER_FLAG="--user \"\$(id -u):\$(id -g)\""
