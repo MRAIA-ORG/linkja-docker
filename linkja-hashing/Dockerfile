@@ -3,6 +3,8 @@ LABEL maintainer="luke.rasmussen@gmail.com"
 
 ARG BUILD_DATE
 ARG VERSION
+ARG LINKJA_UID=10001
+ARG LINKJA_GID=10001
 
 LABEL org.opencontainers.image.title="linkja-hashing"
 LABEL org.opencontainers.image.description="Linkja process used to generate patient identifier hashes"
@@ -29,12 +31,19 @@ WORKDIR /opt/linkja
 
 COPY linkja-hashing.sh .
 RUN dos2unix linkja-hashing.sh
-RUN ["chmod", "+x", "/opt/linkja/linkja-hashing.sh"]
+RUN ["chmod", "0755", "/opt/linkja/linkja-hashing.sh"]
 
 # Clean up the items we no longer need
 RUN rm -rf /opt/linkja/linkja-hashing/ && \
     rm -rf /opt/linkja/.m2 && \
     apt-get --purge remove -y dos2unix git maven && \
     apt autoremove -y
+
+RUN groupadd -g "${LINKJA_GID}" linkja \
+ && useradd -l -M -u "${LINKJA_UID}" -g linkja -d /opt/linkja -s /usr/sbin/nologin linkja \
+ && chmod -R a+rX /opt/linkja \
+ && chown linkja:linkja /data
+
+USER linkja
 
 ENTRYPOINT [ "./linkja-hashing.sh" ]

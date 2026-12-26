@@ -4,13 +4,21 @@ Docker image containing runnable linkja-crypto software, which will generate a n
 
 
 ## Running the Docker image
-You can run the container on macOS or Linux using:
+You can run the container on Linux using:
+
+```docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data linkja/linkja-crypto```
+
+On macOS using:
 
 ```docker run --rm -v "$PWD":/data linkja/linkja-crypto```
 
 And on Windows using:
 
 ```docker run --rm -v %cd%:/data linkja/linkja-crypto```
+
+The Linux `--user "$(id -u):$(id -g)"` command needs an image made from this change. Older published `linkja/linkja-crypto` images compile inside `/opt/linkja`.
+
+If an earlier `root` container run left `liblinkjacrypto.so` owned by `root`, a non-root run cannot overwrite it. On Linux, run `sudo chown -R "$(id -u):$(id -g)" "$PWD"` only inside your project data folder before running again.
 
 
 Here the `-v "$PWD":/data` option (or %cd:/data on Windows) is telling Docker to map the current directory on our machine (the directory we're in, which Docker discovers via `"$PWD"`) to the `/data` directory in the container.  The container is set up to write results to wherever you map it's `/data` directory, which means the above command will create the library in the current directory.  When the container stops running, it shuts down and cleans itself up, but `liblinkjacrypto.so` will exist in the current folder.
