@@ -168,6 +168,24 @@ else
   fail "matching --decrypt wrong arg count exited $rc (expected 2)"
 fi
 
+# A mode that the script does not know must exit 2, explain why on stderr, and not start java
+check_bad_mode() {
+  script="$1"
+  shift
+  ERR_FILE="$TMP_ROOT/bad_mode_err.txt"
+  rc=0
+  OUT=$(LINKJA_DATA_DIR="$DATA_OK" PATH="$STUB_BIN:$PATH" sh "$script" "$@" 2>"$ERR_FILE") || rc=$?
+  if [ "$rc" -eq 2 ] && [ -z "$OUT" ] && [ -s "$ERR_FILE" ]; then
+    pass "$script rejects: $*"
+  else
+    fail "$script did not reject: $* (rc=$rc)"
+  fi
+}
+
+check_bad_mode linkja-matching/linkja-matching.sh --decrpyt output hashes .enc priv.key
+check_bad_mode linkja-salt-engine/linkja-salt-engine.sh --generateproject sites.csv "My Project Name"
+check_bad_mode linkja-salt-engine/linkja-salt-engine.sh --version extra
+
 # 3d. exec PID preservation checks
 check_exec_pid() {
   desc="$1"

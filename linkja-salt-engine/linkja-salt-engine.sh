@@ -52,6 +52,9 @@ elif [ "${1:-}" = "--addSites" ]; then
     --addSites \
     --siteFile "$data_dir/$2" \
     --saltFile "$data_dir/$3"
-else
+elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = "--version" ]; }; then
   exec java -Djava.library.path="$data_dir" -jar linkja-salt-engine.jar --version
+else
+  echo "Usage: linkja-salt-engine.sh --generateProject <siteFile> <projectName> | --addSites <siteFile> <saltFile> | --version" >&2
+  exit 2
 fi

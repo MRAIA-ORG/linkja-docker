@@ -81,7 +81,12 @@ chmod 0555 "$CRYPTO_SRC"
 
 cat <<'EOF' > "$CRYPTO_BIN/cmake"
 #!/bin/sh
-if [ -n "${STUB_TRACE:-}" ]; then printf 'CMAKE_RAN\n' >> "$STUB_TRACE"; fi
+if [ -n "${STUB_TRACE:-}" ]; then
+  printf 'CMAKE_RAN\n' >> "$STUB_TRACE"
+  for d in "${TMPDIR:-/tmp}"/linkja-crypto.*; do
+    if [ -d "$d" ]; then printf 'TMPDIR_USED\n' >> "$STUB_TRACE"; fi
+  done
+fi
 if [ "${STUB_SEND_TERM:-0}" = "1" ]; then
   kill -TERM "$PPID"
   exit 0
@@ -99,8 +104,10 @@ chmod +x "$CRYPTO_BIN/cmake" "$CRYPTO_BIN/make"
 
 CRYPTO_TMP="$TMP_ROOT/crypto_tmp"
 mkdir -p "$CRYPTO_TMP"
-if TMPDIR="$CRYPTO_TMP" LINKJA_SRC_DIR="$CRYPTO_SRC" LINKJA_DATA_DIR="$CRYPTO_OUT" PATH="$CRYPTO_BIN:$PATH" sh linkja-crypto/linkja-crypto.sh >/dev/null 2>&1 \
-   && [ -z "$(ls -A "$CRYPTO_TMP")" ]; then
+EXIT_TRACE="$TMP_ROOT/exit_trace.txt"
+: > "$EXIT_TRACE"
+if TMPDIR="$CRYPTO_TMP" STUB_TRACE="$EXIT_TRACE" LINKJA_SRC_DIR="$CRYPTO_SRC" LINKJA_DATA_DIR="$CRYPTO_OUT" PATH="$CRYPTO_BIN:$PATH" sh linkja-crypto/linkja-crypto.sh >/dev/null 2>&1 \
+   && grep -Fx 'TMPDIR_USED' "$EXIT_TRACE" >/dev/null 2>&1 && [ -z "$(ls -A "$CRYPTO_TMP")" ]; then
   pass "crypto removes temporary build folder on exit"
 else
   fail "crypto left temporary build folder behind"
@@ -113,7 +120,8 @@ set +e
 TMPDIR="$CRYPTO_TMP" STUB_TRACE="$TERM_TRACE" STUB_SEND_TERM=1 LINKJA_SRC_DIR="$CRYPTO_SRC" LINKJA_DATA_DIR="$CRYPTO_OUT" PATH="$CRYPTO_BIN:$PATH" sh linkja-crypto/linkja-crypto.sh >/dev/null 2>&1
 rc_term=$?
 set -e
-if [ "$rc_term" -eq 143 ] && [ -z "$(ls -A "$CRYPTO_TMP")" ] && { ! grep -Fx 'MAKE_RAN' "$TERM_TRACE" >/dev/null 2>&1; }; then
+if [ "$rc_term" -eq 143 ] && grep -Fx 'TMPDIR_USED' "$TERM_TRACE" >/dev/null 2>&1 \
+   && [ -z "$(ls -A "$CRYPTO_TMP")" ] && { ! grep -Fx 'MAKE_RAN' "$TERM_TRACE" >/dev/null 2>&1; }; then
   pass "crypto exits 143 and cleans temp folder on SIGTERM"
 else
   fail "crypto SIGTERM check failed (rc=$rc_term)"
