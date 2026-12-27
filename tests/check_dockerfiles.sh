@@ -28,56 +28,23 @@ check_dockerfile() {
   os_type="$2"
   awk -v os_type="$os_type" '
     function reset_stage() {
-      uid_arg = ""
-      gid_arg = ""
-      group_create_line = 0
-      user_create_line = 0
-      bad_user_cmd = 0
-      chmod_opt_line = 0
-      chown_data_line = 0
-      bad_chown = 0
-      cleanup_line = 0
-      last_user_line = 0
-      last_user_val = ""
-      entrypoint_line = 0
+      uid_arg = gid_arg = last_user_val = ""
+      group_ok = user_ok = chmod_ok = chown_ok = bad_cmd = 0
+      last_run_line = last_user_line = entrypoint_line = 0
     }
-    function check_run_cmd(line_no, cmd,    c) {
+    # Only these exact commands may set users, owners or permissions. Any other mention fails.
+    function check_run_cmd(cmd,    c) {
       c = cmd
-      sub(/^[[:space:]]+/, "", c)
-      sub(/[[:space:]]+$/, "", c)
-      if (c == "") return
-
-      if (c ~ /^(groupadd|useradd|addgroup|adduser)([[:space:]]|$)/) {
-        if (c ~ /(^|[[:space:]])(-o|--non-unique)([[:space:]]|$)/) {
-          bad_user_cmd = 1
-          return
-        }
-        if (c ~ /(^|[[:space:]])(-u|-g)[[:space:]]+(0|1000)([[:space:]]|$)/) {
-          bad_user_cmd = 1
-          return
-        }
-        if (os_type == "debian" && c ~ /^groupadd[[:space:]]+-g[[:space:]]+"?\$\{?LINKJA_GID\}?"?[[:space:]]+linkja$/) {
-          group_create_line = line_no
-        } else if (os_type == "alpine" && c ~ /^addgroup[[:space:]]+-g[[:space:]]+"?\$\{?LINKJA_GID\}?"?[[:space:]]+linkja$/) {
-          group_create_line = line_no
-        } else if (os_type == "debian" && c ~ /^useradd[[:space:]]/ && c ~ /-u[[:space:]]+"?\$\{?LINKJA_UID\}?"?/ && c ~ /-g[[:space:]]+linkja/ && c ~ /[[:space:]]linkja$/) {
-          user_create_line = line_no
-        } else if (os_type == "alpine" && c ~ /^adduser[[:space:]]/ && c ~ /-u[[:space:]]+"?\$\{?LINKJA_UID\}?"?/ && c ~ /-G[[:space:]]+linkja/ && c ~ /[[:space:]]linkja$/) {
-          user_create_line = line_no
-        } else if (c ~ /linkja/) {
-          bad_user_cmd = 1
-        }
-      } else if (c ~ /^chown([[:space:]]|$)/) {
-        if (c ~ /^chown[[:space:]]+linkja:linkja[[:space:]]+\/data$/) {
-          chown_data_line = line_no
-        } else {
-          bad_chown = 1
-        }
-      } else if (c ~ /^chmod[[:space:]]+-R[[:space:]]+a\+rX[[:space:]]+\/opt\/linkja$/) {
-        chmod_opt_line = line_no
-      } else if (c ~ /^apt-get[[:space:]]+--purge[[:space:]]+remove/ || c ~ /^apk[[:space:]]+del/) {
-        cleanup_line = line_no
-      }
+      gsub(/[[:space:]]+/, " ", c)
+      sub(/^ /, "", c)
+      sub(/ $/, "", c)
+      if (c == group_cmd) group_ok = 1
+      else if (c == user_cmd) user_ok = 1
+      else if (c == "chmod -R a+rX /opt/linkja") chmod_ok = 1
+      else if (c == "chown linkja:linkja /data") chown_ok = 1
+      else if (c ~ /^\["chmod", "0755", "\/opt\/linkja\/[a-z-]+\.sh"\]$/) return
+      else if (c ~ /(^|[^[:alnum:]_])(chown|chgrp|chmod|setfacl|usermod|groupmod|useradd|adduser|groupadd|addgroup)([^[:alnum:]_]|$)/) bad_cmd = 1
+      else if (c ~ /\/etc\/(passwd|group)/ || c ~ /<</) bad_cmd = 1
     }
     function process_inst(line_no, text,    raw, kw, rest, n, i, cmds) {
       raw = text
@@ -88,29 +55,23 @@ check_dockerfile() {
       kw = toupper(kw)
       rest = raw
       sub(/^[^[:space:]]+[[:space:]]*/, "", rest)
+      sub(/[[:space:]]+$/, "", rest)
 
       if (kw == "FROM") {
         reset_stage()
-      } else if (kw == "ARG") {
-        sub(/[[:space:]]+$/, "", rest)
-        if (rest ~ /^LINKJA_UID=/) {
-          uid_arg = rest
-          sub(/^LINKJA_UID=/, "", uid_arg)
-        } else if (rest ~ /^LINKJA_GID=/) {
-          gid_arg = rest
-          sub(/^LINKJA_GID=/, "", gid_arg)
-        }
+      } else if (kw == "ARG" && rest ~ /^LINKJA_UID=/) {
+        uid_arg = substr(rest, 12)
+      } else if (kw == "ARG" && rest ~ /^LINKJA_GID=/) {
+        gid_arg = substr(rest, 12)
+      } else if (kw == "ARG" || kw == "ENV") {
+        if (rest ~ /LINKJA_[UG]ID/) bad_cmd = 1
       } else if (kw == "RUN") {
+        last_run_line = line_no
         n = split(rest, cmds, /[;&|]+/)
-        for (i = 1; i <= n; i++) {
-          check_run_cmd(line_no, cmds[i])
-        }
+        for (i = 1; i <= n; i++) check_run_cmd(cmds[i])
       } else if (kw == "COPY" || kw == "ADD") {
-        if (rest ~ /(^|[[:space:]])--chown=/) {
-          bad_chown = 1
-        }
+        if (rest ~ /--(chown|chmod)=/) bad_cmd = 1
       } else if (kw == "USER") {
-        sub(/[[:space:]]+$/, "", rest)
         last_user_line = line_no
         last_user_val = rest
       } else if (kw == "ENTRYPOINT") {
@@ -121,6 +82,12 @@ check_dockerfile() {
       in_cont = 0
       buf = ""
       buf_line = 0
+      group_cmd = "groupadd -g \"${LINKJA_GID}\" linkja"
+      user_cmd = "useradd -l -M -u \"${LINKJA_UID}\" -g linkja -d /opt/linkja -s /usr/sbin/nologin linkja"
+      if (os_type == "alpine") {
+        group_cmd = "addgroup -g \"${LINKJA_GID}\" linkja"
+        user_cmd = "adduser -D -H -u \"${LINKJA_UID}\" -G linkja -h /opt/linkja -s /sbin/nologin linkja"
+      }
       reset_stage()
     }
     {
@@ -150,16 +117,16 @@ check_dockerfile() {
         process_inst(buf_line, buf)
       }
       ok = 1
-      if (uid_arg != "10001" || gid_arg != "10001") ok = 0
-      if (group_create_line == 0 || user_create_line == 0 || bad_user_cmd != 0) ok = 0
-      if (chmod_opt_line == 0) ok = 0
-      if (chown_data_line == 0 || bad_chown != 0) ok = 0
-      if (entrypoint_line == 0) ok = 0
-      if (last_user_line == 0 || last_user_val != "linkja") ok = 0
-      if (last_user_line <= group_create_line || last_user_line <= user_create_line) ok = 0
-      if (last_user_line <= chmod_opt_line || last_user_line <= chown_data_line) ok = 0
-      if (last_user_line <= cleanup_line) ok = 0
-      if (entrypoint_line > 0 && last_user_line >= entrypoint_line) ok = 0
+      if (uid_arg != "10001") ok = 0
+      if (gid_arg != "10001") ok = 0
+      if (!group_ok) ok = 0
+      if (!user_ok) ok = 0
+      if (!chmod_ok) ok = 0
+      if (!chown_ok) ok = 0
+      if (bad_cmd) ok = 0
+      if (last_user_val != "linkja") ok = 0
+      if (last_user_line <= last_run_line) ok = 0
+      if (last_user_line >= entrypoint_line) ok = 0
       exit (ok ? 0 : 1)
     }
   ' "$df"
@@ -270,7 +237,7 @@ run_neg_df "missing useradd command" "$TMP_DIR/neg16.Dockerfile"
 sed 's|^ && chmod -R a+rX /opt/linkja.*$| \\|' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg17.Dockerfile"
 run_neg_df "missing chmod on /opt/linkja" "$TMP_DIR/neg17.Dockerfile"
 
-sed 's|^ && chown linkja:linkja /data$||' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg18.Dockerfile"
+sed 's|^ && chown linkja:linkja /data$| \&\& true|' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg18.Dockerfile"
 run_neg_df "missing chown on /data" "$TMP_DIR/neg18.Dockerfile"
 
 sed -e '/^USER linkja$/d' -e 's|^RUN groupadd|USER linkja\nRUN groupadd|' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg19.Dockerfile"
@@ -278,6 +245,46 @@ run_neg_df "USER linkja before chown and user creation" "$TMP_DIR/neg19.Dockerfi
 
 sed -e '/^USER linkja$/d' -e 's|^ENTRYPOINT.*$|&\nUSER linkja|' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg20.Dockerfile"
 run_neg_df "USER linkja after ENTRYPOINT" "$TMP_DIR/neg20.Dockerfile"
+
+sed 's|groupadd -g "[^"]*" linkja|true|' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg21.Dockerfile"
+run_neg_df "missing groupadd command" "$TMP_DIR/neg21.Dockerfile"
+
+sed '/^ENTRYPOINT/d' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg22.Dockerfile"
+run_neg_df "missing ENTRYPOINT" "$TMP_DIR/neg22.Dockerfile"
+
+sed 's|^USER linkja$|&\nRUN true|' "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/neg23.Dockerfile"
+run_neg_df "RUN after USER linkja" "$TMP_DIR/neg23.Dockerfile"
+
+# Each line below is added alone to the valid fixture, before USER linkja. Each must be rejected.
+while IFS= read -r extra; do
+  while IFS= read -r line; do
+    if [ "$line" = "USER linkja" ]; then printf '%s\n' "$extra"; fi
+    printf '%s\n' "$line"
+  done < "$TMP_DIR/valid.Dockerfile" > "$TMP_DIR/extra.Dockerfile"
+  run_neg_df "$extra" "$TMP_DIR/extra.Dockerfile"
+done <<'EOF'
+RUN ["chown", "-R", "linkja", "/opt/linkja"]
+RUN /bin/chown -R linkja /opt/linkja
+RUN sh -c "chown -R linkja /opt/linkja"
+RUN (chown -R linkja /opt/linkja)
+RUN chgrp -R linkja /opt/linkja
+RUN chmod -R a+rwX /opt/linkja
+RUN ["chmod", "0777", "/opt/linkja/app.sh"]
+RUN setfacl -R -m u:linkja:rwX /opt/linkja
+RUN usermod -o -u 0 linkja
+RUN groupmod -o -g 0 linkja
+RUN useradd -u0 other
+RUN adduser -u 0 other
+RUN groupadd -g0 other
+RUN addgroup -g 0 other
+RUN sed -i s/10001/0/ /etc/passwd
+RUN sed -i s/10001/0/ /etc/group
+RUN <<END
+COPY --chown=linkja app.sh .
+ADD --chmod=0777 app.sh .
+ENV LINKJA_UID=0
+ARG OTHER=1 LINKJA_GID=0
+EOF
 
 printf 'Dockerfile checks: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 [ "$FAIL_COUNT" -eq 0 ]

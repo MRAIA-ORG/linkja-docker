@@ -30,5 +30,6 @@ if [ "${1:-}" = "--decrypt" ]; then
     --suffix "$4" \
     --decryptionKey "$data_dir/$5"
 else
-  echo "For modes other than decryption, please run linkja-matching natively on your machine."
+  echo "For modes other than decryption, please run linkja-matching natively on your machine." >&2
+  [ "$#" -eq 0 ] || exit 2
 fi

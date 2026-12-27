@@ -19,7 +19,7 @@ if [ -e "$data_dir/liblinkjacrypto.so" ] && [ ! -w "$data_dir/liblinkjacrypto.so
   exit 1
 fi
 
-build_dir=$(mktemp -d)
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/linkja-crypto.XXXXXX")
 cleanup() {
   rm -rf "$build_dir"
 }
